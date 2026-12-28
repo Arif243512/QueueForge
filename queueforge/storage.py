@@ -68,3 +68,56 @@ class JobStorage:
             attempts=row[4],
             max_attempts=row[5]
         )
+    
+    def reserve_job(self) -> Job | None:
+        """Atomically reserve the oldest available job."""
+
+        with sqlite3.connect(self.db_path, timeout=10) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+
+            row = conn.execute("""
+                SELECT id, name, payload, status,
+                       attempts, max_attempts
+                FROM jobs
+                WHERE status = ?
+                  AND attempts < max_attempts
+                ORDER BY rowid ASC
+                LIMIT 1
+            """, (JobStatus.PENDING.value,)).fetchone()
+
+            if row is None:
+                return None
+
+            conn.execute("""
+                UPDATE jobs
+                SET status = ?, attempts = attempts + 1
+                WHERE id = ?
+            """, (
+                JobStatus.RUNNING.value,
+                row[0]
+            ))
+
+            return Job(
+                id=row[0],
+                name=row[1],
+                payload=json.loads(row[2]),
+                status=JobStatus.RUNNING,
+                attempts=row[4] + 1,
+                max_attempts=row[5]
+            )
+    
+    def complete_job(self, job_id: str) -> bool:
+        """Mark a running job as completed."""
+
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.execute("""
+                UPDATE jobs
+                SET status = ?
+                WHERE id = ? AND status = ?
+            """, (
+                JobStatus.COMPLETED.value,
+                job_id,
+                JobStatus.RUNNING.value
+            ))
+
+            return cursor.rowcount == 1

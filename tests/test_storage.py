@@ -1,7 +1,7 @@
 
 from queueforge.models import Job, JobStatus
 from queueforge.storage import JobStorage
-
+from concurrent.futures import ThreadPoolExecutor
 
 def test_enqueue_and_retrieve(tmp_path):
     storage = JobStorage(str(tmp_path / "test.db"))
@@ -43,3 +43,69 @@ def test_unique_job_ids():
     job2 = Job(name="example", payload={})
 
     assert job1.id != job2.id
+
+def test_reserve_job(tmp_path):
+    storage = JobStorage(str(tmp_path / "test.db"))
+    job = Job(name="example", payload={})
+    storage.enqueue(job)
+
+    reserved = storage.reserve_job()
+
+    assert reserved is not None
+    assert reserved.id == job.id
+    assert reserved.status == JobStatus.RUNNING
+    assert reserved.attempts == 1
+    assert storage.get_job(job.id) == reserved
+
+
+def test_reserve_empty_queue(tmp_path):
+    storage = JobStorage(str(tmp_path / "test.db"))
+
+    assert storage.reserve_job() is None
+
+
+def test_fifo_order(tmp_path):
+    storage = JobStorage(str(tmp_path / "test.db"))
+
+    first = Job(name="first", payload={})
+    second = Job(name="second", payload={})
+
+    storage.enqueue(first)
+    storage.enqueue(second)
+
+    assert storage.reserve_job().id == first.id
+    assert storage.reserve_job().id == second.id
+
+
+def test_complete_job(tmp_path):
+    storage = JobStorage(str(tmp_path / "test.db"))
+
+    job = Job(name="example", payload={})
+    storage.enqueue(job)
+    storage.reserve_job()
+
+    assert storage.complete_job(job.id) is True
+    assert storage.get_job(job.id).status == JobStatus.COMPLETED
+    assert storage.complete_job(job.id) is False
+
+
+def test_concurrent_reservation(tmp_path):
+    storage = JobStorage(str(tmp_path / "test.db"))
+    job = Job(name="example", payload={})
+    storage.enqueue(job)
+
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futures = [
+            executor.submit(storage.reserve_job)
+            for _ in range(10)
+        ]
+
+        results = [future.result() for future in futures]
+
+    reserved_jobs = [
+        result for result in results
+        if result is not None
+    ]
+
+    assert len(reserved_jobs) == 1
+    assert reserved_jobs[0].id == job.id
