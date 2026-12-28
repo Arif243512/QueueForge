@@ -1,78 +1,111 @@
 
 import logging
-import time
+
 from threading import Event
 
 from queueforge.storage import JobStorage
 from queueforge.registry import TaskRegistry
+from queueforge.retry import RetryPolicy
 
 
 logger = logging.getLogger(__name__)
 
 
 class Worker:
-    """Executes background jobs using registered task handlers."""
+    """Execute jobs with retries and crash recovery."""
 
     def __init__(
         self,
         storage: JobStorage,
         registry: TaskRegistry,
-        poll_interval: float = 0.5
+        poll_interval: float = 0.5,
+        lease_seconds: float = 60.0,
+        retry_policy: RetryPolicy | None = None
     ) -> None:
+
         if poll_interval <= 0:
-            raise ValueError("poll_interval must be positive")
+            raise ValueError("Invalid poll interval")
+
+        if lease_seconds <= 0:
+            raise ValueError("Invalid lease duration")
 
         self.storage = storage
         self.registry = registry
         self.poll_interval = poll_interval
+        self.lease_seconds = lease_seconds
+        self.retry_policy = retry_policy or RetryPolicy()
+
         self._stop_event = Event()
 
     def run_once(self) -> bool:
-        """Reserve and execute one job.
+        recovered = self.storage.recover_expired_jobs()
 
-        Return False if no pending job is available.
-        """
+        if recovered:
+            logger.warning(
+                "Recovered %d expired jobs",
+                recovered
+            )
 
-        job = self.storage.reserve_job()
+        job = self.storage.reserve_job(self.lease_seconds)
 
         if job is None:
             return False
 
+        token = job.reservation_token
+        assert token is not None
+
         logger.info(
-            "Executing job %s (%s), attempt %d",
+            "Executing %s, attempt %d/%d",
             job.id,
-            job.name,
-            job.attempts
+            job.attempts,
+            job.max_attempts
         )
 
         try:
             handler = self.registry.get(job.name)
             handler(**job.payload)
 
-        except Exception:
+        except Exception as exc:
+            delay = self.retry_policy.delay(job.attempts)
+
+            updated = self.storage.fail_job(
+                job_id=job.id,
+                token=token,
+                error=str(exc),
+                retry_delay=delay
+            )
+
             logger.exception("Job %s failed", job.id)
-            self.storage.fail_job(job.id)
+
+            if not updated:
+                logger.warning(
+                    "Failure rejected: expired reservation"
+                )
 
         else:
-            self.storage.complete_job(job.id)
-            logger.info("Job %s completed", job.id)
+            updated = self.storage.complete_job(
+                job.id,
+                token
+            )
+
+            if updated:
+                logger.info("Job %s completed", job.id)
+            else:
+                logger.warning(
+                    "Completion rejected: expired reservation"
+                )
 
         return True
 
     def run_forever(self) -> None:
-        """Continuously process jobs until stopped."""
-
         logger.info("Worker started")
 
         while not self._stop_event.is_set():
-            processed = self.run_once()
-
-            if not processed:
+            if not self.run_once():
                 self._stop_event.wait(self.poll_interval)
 
         logger.info("Worker stopped")
 
     def stop(self) -> None:
-        """Request graceful worker shutdown."""
-
         self._stop_event.set()
+

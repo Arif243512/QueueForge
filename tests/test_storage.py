@@ -2,6 +2,7 @@
 from queueforge.models import Job, JobStatus
 from queueforge.storage import JobStorage
 from concurrent.futures import ThreadPoolExecutor
+from queueforge.retry import RetryPolicy
 
 def test_enqueue_and_retrieve(tmp_path):
     storage = JobStorage(str(tmp_path / "test.db"))
@@ -82,11 +83,20 @@ def test_complete_job(tmp_path):
 
     job = Job(name="example", payload={})
     storage.enqueue(job)
-    storage.reserve_job()
 
-    assert storage.complete_job(job.id) is True
+    reserved = storage.reserve_job()
+
+    assert storage.complete_job(
+        job.id,
+        reserved.reservation_token
+    ) is True
+
     assert storage.get_job(job.id).status == JobStatus.COMPLETED
-    assert storage.complete_job(job.id) is False
+
+    assert storage.complete_job(
+        job.id,
+        reserved.reservation_token
+    ) is False
 
 
 def test_concurrent_reservation(tmp_path):
