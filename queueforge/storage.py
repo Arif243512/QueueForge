@@ -121,3 +121,23 @@ class JobStorage:
             ))
 
             return cursor.rowcount == 1
+    
+    def fail_job(self, job_id: str) -> bool:
+        """Retry a failed job or mark it permanently failed."""
+
+        with sqlite3.connect(self.db_path, timeout=10) as conn:
+            cursor = conn.execute("""
+                UPDATE jobs
+                SET status = CASE
+                    WHEN attempts >= max_attempts THEN ?
+                    ELSE ?
+                END
+                WHERE id = ? AND status = ?
+            """, (
+                JobStatus.FAILED.value,
+                JobStatus.PENDING.value,
+                job_id,
+                JobStatus.RUNNING.value
+            ))
+
+            return cursor.rowcount == 1
