@@ -1,4 +1,4 @@
-
+import json
 import logging
 
 from threading import Event
@@ -63,7 +63,9 @@ class Worker:
 
         try:
             handler = self.registry.get(job.name)
-            handler(**job.payload)
+            result = handler(**job.payload)
+
+            json.dumps(result, allow_nan=False)
 
         except Exception as exc:
             delay = self.retry_policy.delay(job.attempts)
@@ -85,7 +87,8 @@ class Worker:
         else:
             updated = self.storage.complete_job(
                 job.id,
-                token
+                token,
+                result=result   
             )
 
             if updated:

@@ -30,7 +30,7 @@ class JobStorage:
     def _initialize_database(self) -> None:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-
+            
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,
@@ -56,7 +56,9 @@ class JobStorage:
                 CREATE INDEX IF NOT EXISTS idx_jobs_lease
                 ON jobs(status, lease_until)
             """)
-
+            conn.execute("BEGIN IMMEDIATE")
+            self._migrate_database(conn)
+    
     @staticmethod
     def _row_to_job(row: sqlite3.Row) -> Job:
         return Job(
@@ -70,20 +72,54 @@ class JobStorage:
             available_at=row["available_at"],
             lease_until=row["lease_until"],
             reservation_token=row["reservation_token"],
-            last_error=row["last_error"]
+            last_error=row["last_error"],
+            idempotency_key=row["idempotency_key"],
+            result=(
+                json.loads(row["result"])
+                if row["result"] is not None
+                else None
+            ),
+            completed_at=row["completed_at"]
         )
 
+
+    
     def enqueue(self, job: Job) -> str:
+        """Persist a job while preventing duplicate submissions."""
+
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+
+            if job.idempotency_key is not None:
+                existing = conn.execute("""
+                    SELECT id, name, payload, max_attempts
+                    FROM jobs
+                    WHERE idempotency_key = ?
+                """, (job.idempotency_key,)).fetchone()
+
+                if existing is not None:
+                    if (
+                        existing["name"] != job.name
+                        or json.loads(existing["payload"]) != job.payload
+                        or existing["max_attempts"] != job.max_attempts
+                    ):
+                        raise ValueError(
+                            "Idempotency key already used "
+                            "for a different job"
+                        )
+
+                    return existing["id"]
+
             conn.execute("""
                 INSERT INTO jobs (
                     id, name, payload, status,
                     attempts, max_attempts,
                     created_at, available_at,
                     lease_until, reservation_token,
-                    last_error
+                    last_error, idempotency_key,
+                    result, completed_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 job.id,
                 job.name,
@@ -95,10 +131,14 @@ class JobStorage:
                 job.available_at,
                 job.lease_until,
                 job.reservation_token,
-                job.last_error
+                job.last_error,
+                job.idempotency_key,
+                json.dumps(job.result),
+                job.completed_at
             ))
 
         return job.id
+      
 
     def get_job(self, job_id: str) -> Job | None:
         with self._connect() as conn:
@@ -160,18 +200,29 @@ class JobStorage:
 
             return self._row_to_job(updated)
 
+    
     def complete_job(
         self,
         job_id: str,
-        token: str
+        token: str,
+        result: object = None
     ) -> bool:
+
+        serialized_result = json.dumps(
+            result,
+            allow_nan=False
+        )
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
 
+            now = time.time()
+
             cursor = conn.execute("""
                 UPDATE jobs
                 SET status = ?,
+                    result = ?,
+                    completed_at = ?,
                     lease_until = NULL,
                     reservation_token = NULL
                 WHERE id = ?
@@ -180,13 +231,16 @@ class JobStorage:
                   AND lease_until > ?
             """, (
                 JobStatus.COMPLETED.value,
+                serialized_result,
+                now,
                 job_id,
                 JobStatus.RUNNING.value,
                 token,
-                time.time()
+                now
             ))
 
             return cursor.rowcount == 1
+
 
     def fail_job(
         self,
@@ -257,3 +311,48 @@ class JobStorage:
             ))
 
             return cursor.rowcount
+    
+    @staticmethod
+    def _migrate_database(conn: sqlite3.Connection) -> None:
+        """Add new columns without deleting existing jobs."""
+
+        columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(jobs)")
+        }
+
+        migrations = {
+            "idempotency_key": "TEXT",
+            "result": "TEXT",
+            "completed_at": "REAL"
+        }
+
+        for name, data_type in migrations.items():
+            if name not in columns:
+                conn.execute(
+                    f"ALTER TABLE jobs ADD COLUMN {name} {data_type}"
+                )
+
+        conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            idx_jobs_idempotency
+            ON jobs(idempotency_key)
+            WHERE idempotency_key IS NOT NULL
+        """)
+    
+    def cancel_job(self, job_id: str) -> bool:
+        """Cancel a job that has not started running."""
+
+        with self._connect() as conn:
+            cursor = conn.execute("""
+                UPDATE jobs
+                SET status = ?
+                WHERE id = ?
+                  AND status = ?
+            """, (
+                JobStatus.CANCELLED.value,
+                job_id,
+                JobStatus.PENDING.value
+            ))
+
+            return cursor.rowcount == 1

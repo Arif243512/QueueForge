@@ -35,6 +35,9 @@ class Job:
     reservation_token: str | None = None
 
     last_error: str | None = None
+    idempotency_key: str | None = None
+    result: object = None
+    completed_at: float | None = None
 
     def __post_init__(self) -> None:
         if self.max_attempts < 1:
