@@ -1,0 +1,11 @@
+product,quantity,price,revenue
+Laptop,5,1200,6000
+Phone,10,800,8000
+Monitor,7,300,2100
+Keyboard,20,50,1000
+Mouse,15,30,450
+Tablet,8,500,4000
+Headphones,12,100,1200
+Camera,,700,
+Speaker,6,150,900
+Charger,25,20,500

@@ -1,3 +1,4 @@
+from queueforge.csv_processor import analyze_csv
 import time
 import math
 
@@ -66,11 +67,15 @@ def create_registry() -> TaskRegistry:
     registry = TaskRegistry()
 
     registry.register("add", add)
+
     registry.register(
         "calculate_statistics",
         calculate_statistics
     )
+
     registry.register("delayed_task", delayed_task)
     registry.register("failing_task", failing_task)
+
+    registry.register("analyze_csv", analyze_csv)
 
     return registry
