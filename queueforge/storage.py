@@ -1,8 +1,6 @@
-
 import json
 import sqlite3
 import time
-
 from contextlib import contextmanager
 from uuid import uuid4
 
@@ -30,7 +28,7 @@ class JobStorage:
     def _initialize_database(self) -> None:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            
+
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,
@@ -58,7 +56,7 @@ class JobStorage:
             """)
             conn.execute("BEGIN IMMEDIATE")
             self._migrate_database(conn)
-    
+
     @staticmethod
     def _row_to_job(row: sqlite3.Row) -> Job:
         return Job(
@@ -74,16 +72,10 @@ class JobStorage:
             reservation_token=row["reservation_token"],
             last_error=row["last_error"],
             idempotency_key=row["idempotency_key"],
-            result=(
-                json.loads(row["result"])
-                if row["result"] is not None
-                else None
-            ),
-            completed_at=row["completed_at"]
+            result=(json.loads(row["result"]) if row["result"] is not None else None),
+            completed_at=row["completed_at"],
         )
 
-
-    
     def enqueue(self, job: Job) -> str:
         """Persist a job while preventing duplicate submissions."""
 
@@ -91,11 +83,14 @@ class JobStorage:
             conn.execute("BEGIN IMMEDIATE")
 
             if job.idempotency_key is not None:
-                existing = conn.execute("""
+                existing = conn.execute(
+                    """
                     SELECT id, name, payload, max_attempts
                     FROM jobs
                     WHERE idempotency_key = ?
-                """, (job.idempotency_key,)).fetchone()
+                """,
+                    (job.idempotency_key,),
+                ).fetchone()
 
                 if existing is not None:
                     if (
@@ -104,13 +99,13 @@ class JobStorage:
                         or existing["max_attempts"] != job.max_attempts
                     ):
                         raise ValueError(
-                            "Idempotency key already used "
-                            "for a different job"
+                            "Idempotency key already used for a different job"
                         )
 
                     return existing["id"]
 
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT INTO jobs (
                     id, name, payload, status,
                     attempts, max_attempts,
@@ -120,39 +115,34 @@ class JobStorage:
                     result, completed_at
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                job.id,
-                job.name,
-                json.dumps(job.payload),
-                job.status.value,
-                job.attempts,
-                job.max_attempts,
-                job.created_at,
-                job.available_at,
-                job.lease_until,
-                job.reservation_token,
-                job.last_error,
-                job.idempotency_key,
-                json.dumps(job.result),
-                job.completed_at
-            ))
+            """,
+                (
+                    job.id,
+                    job.name,
+                    json.dumps(job.payload),
+                    job.status.value,
+                    job.attempts,
+                    job.max_attempts,
+                    job.created_at,
+                    job.available_at,
+                    job.lease_until,
+                    job.reservation_token,
+                    job.last_error,
+                    job.idempotency_key,
+                    json.dumps(job.result),
+                    job.completed_at,
+                ),
+            )
 
         return job.id
-      
 
     def get_job(self, job_id: str) -> Job | None:
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM jobs WHERE id = ?",
-                (job_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
 
         return None if row is None else self._row_to_job(row)
 
-    def reserve_job(
-        self,
-        lease_seconds: float = 60.0
-    ) -> Job | None:
+    def reserve_job(self, lease_seconds: float = 60.0) -> Job | None:
 
         if lease_seconds <= 0:
             raise ValueError("Lease must be positive")
@@ -162,63 +152,52 @@ class JobStorage:
 
             now = time.time()
 
-            row = conn.execute("""
+            row = conn.execute(
+                """
                 SELECT * FROM jobs
                 WHERE status = ?
                   AND available_at <= ?
                   AND attempts < max_attempts
                 ORDER BY created_at ASC, rowid ASC
                 LIMIT 1
-            """, (
-                JobStatus.PENDING.value,
-                now
-            )).fetchone()
+            """,
+                (JobStatus.PENDING.value, now),
+            ).fetchone()
 
             if row is None:
                 return None
 
             token = str(uuid4())
 
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE jobs
                 SET status = ?,
                     attempts = attempts + 1,
                     lease_until = ?,
                     reservation_token = ?
                 WHERE id = ?
-            """, (
-                JobStatus.RUNNING.value,
-                now + lease_seconds,
-                token,
-                row["id"]
-            ))
+            """,
+                (JobStatus.RUNNING.value, now + lease_seconds, token, row["id"]),
+            )
 
             updated = conn.execute(
-                "SELECT * FROM jobs WHERE id = ?",
-                (row["id"],)
+                "SELECT * FROM jobs WHERE id = ?", (row["id"],)
             ).fetchone()
 
             return self._row_to_job(updated)
 
-    
-    def complete_job(
-        self,
-        job_id: str,
-        token: str,
-        result: object = None
-    ) -> bool:
+    def complete_job(self, job_id: str, token: str, result: object = None) -> bool:
 
-        serialized_result = json.dumps(
-            result,
-            allow_nan=False
-        )
+        serialized_result = json.dumps(result, allow_nan=False)
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
 
             now = time.time()
 
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 UPDATE jobs
                 SET status = ?,
                     result = ?,
@@ -229,25 +208,22 @@ class JobStorage:
                   AND status = ?
                   AND reservation_token = ?
                   AND lease_until > ?
-            """, (
-                JobStatus.COMPLETED.value,
-                serialized_result,
-                now,
-                job_id,
-                JobStatus.RUNNING.value,
-                token,
-                now
-            ))
+            """,
+                (
+                    JobStatus.COMPLETED.value,
+                    serialized_result,
+                    now,
+                    job_id,
+                    JobStatus.RUNNING.value,
+                    token,
+                    now,
+                ),
+            )
 
             return cursor.rowcount == 1
 
-
     def fail_job(
-        self,
-        job_id: str,
-        token: str,
-        error: str,
-        retry_delay: float = 0.0
+        self, job_id: str, token: str, error: str, retry_delay: float = 0.0
     ) -> bool:
 
         with self._connect() as conn:
@@ -255,7 +231,8 @@ class JobStorage:
 
             now = time.time()
 
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 UPDATE jobs
                 SET status = CASE
                     WHEN attempts >= max_attempts THEN ?
@@ -269,16 +246,18 @@ class JobStorage:
                   AND status = ?
                   AND reservation_token = ?
                   AND lease_until > ?
-            """, (
-                JobStatus.FAILED.value,
-                JobStatus.PENDING.value,
-                now + max(0, retry_delay),
-                error,
-                job_id,
-                JobStatus.RUNNING.value,
-                token,
-                now
-            ))
+            """,
+                (
+                    JobStatus.FAILED.value,
+                    JobStatus.PENDING.value,
+                    now + max(0, retry_delay),
+                    error,
+                    job_id,
+                    JobStatus.RUNNING.value,
+                    token,
+                    now,
+                ),
+            )
 
             return cursor.rowcount == 1
 
@@ -290,7 +269,8 @@ class JobStorage:
 
             now = time.time()
 
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 UPDATE jobs
                 SET status = CASE
                     WHEN attempts >= max_attempts THEN ?
@@ -302,36 +282,33 @@ class JobStorage:
                 last_error = 'Worker lease expired'
                 WHERE status = ?
                   AND lease_until <= ?
-            """, (
-                JobStatus.FAILED.value,
-                JobStatus.PENDING.value,
-                now,
-                JobStatus.RUNNING.value,
-                now
-            ))
+            """,
+                (
+                    JobStatus.FAILED.value,
+                    JobStatus.PENDING.value,
+                    now,
+                    JobStatus.RUNNING.value,
+                    now,
+                ),
+            )
 
             return cursor.rowcount
-    
+
     @staticmethod
     def _migrate_database(conn: sqlite3.Connection) -> None:
         """Add new columns without deleting existing jobs."""
 
-        columns = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(jobs)")
-        }
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
 
         migrations = {
             "idempotency_key": "TEXT",
             "result": "TEXT",
-            "completed_at": "REAL"
+            "completed_at": "REAL",
         }
 
         for name, data_type in migrations.items():
             if name not in columns:
-                conn.execute(
-                    f"ALTER TABLE jobs ADD COLUMN {name} {data_type}"
-                )
+                conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {data_type}")
 
         conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS
@@ -339,29 +316,25 @@ class JobStorage:
             ON jobs(idempotency_key)
             WHERE idempotency_key IS NOT NULL
         """)
-    
+
     def cancel_job(self, job_id: str) -> bool:
         """Cancel a job that has not started running."""
 
         with self._connect() as conn:
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 UPDATE jobs
                 SET status = ?
                 WHERE id = ?
                   AND status = ?
-            """, (
-                JobStatus.CANCELLED.value,
-                job_id,
-                JobStatus.PENDING.value
-            ))
+            """,
+                (JobStatus.CANCELLED.value, job_id, JobStatus.PENDING.value),
+            )
 
             return cursor.rowcount == 1
-    
+
     def list_jobs(
-        self,
-        status: JobStatus | None = None,
-        limit: int = 100,
-        offset: int = 0
+        self, status: JobStatus | None = None, limit: int = 100, offset: int = 0
     ) -> list[Job]:
         """Return jobs with optional status filtering."""
 
@@ -373,33 +346,32 @@ class JobStorage:
 
         with self._connect() as conn:
             if status is None:
-                rows = conn.execute("""
+                rows = conn.execute(
+                    """
                     SELECT * FROM jobs
                     ORDER BY created_at DESC, rowid DESC
                     LIMIT ? OFFSET ?
-                """, (limit, offset)).fetchall()
+                """,
+                    (limit, offset),
+                ).fetchall()
 
             else:
-                rows = conn.execute("""
+                rows = conn.execute(
+                    """
                     SELECT * FROM jobs
                     WHERE status = ?
                     ORDER BY created_at DESC, rowid DESC
                     LIMIT ? OFFSET ?
-                """, (
-                    status.value,
-                    limit,
-                    offset
-                )).fetchall()
+                """,
+                    (status.value, limit, offset),
+                ).fetchall()
 
         return [self._row_to_job(row) for row in rows]
 
     def get_metrics(self) -> dict[str, int]:
         """Return job counts grouped by status."""
 
-        metrics = {
-            status.value: 0
-            for status in JobStatus
-        }
+        metrics = {status.value: 0 for status in JobStatus}
 
         with self._connect() as conn:
             rows = conn.execute("""
@@ -414,37 +386,28 @@ class JobStorage:
         metrics["total"] = sum(metrics.values())
 
         return metrics
-    
-    def renew_lease(
-        self,
-        job_id: str,
-        token: str,
-        lease_seconds: float = 60.0
-    ) -> bool:
+
+    def renew_lease(self, job_id: str, token: str, lease_seconds: float = 60.0) -> bool:
         """Extend the lease of an actively reserved job."""
 
         if lease_seconds <= 0:
             raise ValueError("Lease duration must be positive")
 
         with self._connect() as conn:
-
             conn.execute("BEGIN IMMEDIATE")
 
             now = time.time()
 
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 UPDATE jobs
                 SET lease_until = ?
                 WHERE id = ?
                   AND status = ?
                   AND reservation_token = ?
                   AND lease_until > ?
-            """, (
-                now + lease_seconds,
-                job_id,
-                JobStatus.RUNNING.value,
-                token,
-                now
-            ))
+            """,
+                (now + lease_seconds, job_id, JobStatus.RUNNING.value, token, now),
+            )
 
             return cursor.rowcount == 1

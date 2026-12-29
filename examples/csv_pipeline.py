@@ -1,9 +1,8 @@
-
 import time
 
+from queueforge.csv_processor import DATA_DIR
 from queueforge.models import Job
 from queueforge.storage import JobStorage
-from queueforge.csv_processor import DATA_DIR
 from queueforge.tasks import create_registry
 from queueforge.worker import Worker
 
@@ -25,12 +24,7 @@ def main() -> None:
     start = time.perf_counter()
 
     for file in files:
-        job = Job(
-            name="analyze_csv",
-            payload={
-                "filename": file.name
-            }
-        )
+        job = Job(name="analyze_csv", payload={"filename": file.name})
 
         job_id = storage.enqueue(job)
         job_ids.append(job_id)
@@ -56,10 +50,7 @@ def main() -> None:
         if job.result is not None:
             print(f"File: {job.result['filename']}")
             print(f"Rows: {job.result['row_count']}")
-            print(
-                f"Missing values: "
-                f"{job.result['total_missing_values']}"
-            )
+            print(f"Missing values: {job.result['total_missing_values']}")
 
         if job.last_error:
             print(f"Error: {job.last_error}")

@@ -1,17 +1,15 @@
-
 import argparse
 import csv
 import math
 import time
-
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
 from queueforge.models import Job, JobStatus
-from queueforge.storage import JobStorage
 from queueforge.registry import TaskRegistry
+from queueforge.storage import JobStorage
 from queueforge.worker import Worker
 
 
@@ -51,32 +49,25 @@ def drain_queue(worker: Worker) -> int:
 
 
 def run_benchmark(
-    worker_count: int,
-    job_count: int = 100,
-    task_duration: float = 0.05
+    worker_count: int, job_count: int = 100, task_duration: float = 0.05
 ) -> dict:
 
     with TemporaryDirectory() as directory:
-
         db_path = str(Path(directory) / "benchmark.db")
 
         storage = JobStorage(db_path)
 
         registry = TaskRegistry()
 
-        registry.register(
-            "benchmark_task",
-            benchmark_task
-        )
+        registry.register("benchmark_task", benchmark_task)
 
         job_ids = []
 
         for _ in range(job_count):
-
             job = Job(
                 name="benchmark_task",
                 payload={"duration": task_duration},
-                max_attempts=1
+                max_attempts=1,
             )
 
             storage.enqueue(job)
@@ -84,35 +75,21 @@ def run_benchmark(
             job_ids.append(job.id)
 
         workers = [
-            Worker(
-                storage=storage,
-                registry=registry,
-                lease_seconds=60
-            )
+            Worker(storage=storage, registry=registry, lease_seconds=60)
             for _ in range(worker_count)
         ]
 
         start = time.perf_counter()
 
-        with ThreadPoolExecutor(
-            max_workers=worker_count
-        ) as executor:
-
-            processed_counts = list(
-                executor.map(drain_queue, workers)
-            )
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            processed_counts = list(executor.map(drain_queue, workers))
 
         elapsed = time.perf_counter() - start
 
-        jobs = [
-            storage.get_job(job_id)
-            for job_id in job_ids
-        ]
+        jobs = [storage.get_job(job_id) for job_id in job_ids]
 
         completed = [
-            job for job in jobs
-            if job is not None
-            and job.status == JobStatus.COMPLETED
+            job for job in jobs if job is not None and job.status == JobStatus.COMPLETED
         ]
 
         latencies = [
@@ -122,19 +99,13 @@ def run_benchmark(
         ]
 
         if len(completed) != job_count:
-            raise RuntimeError(
-                "Some benchmark jobs did not complete"
-            )
+            raise RuntimeError("Some benchmark jobs did not complete")
 
         if any(job.attempts != 1 for job in completed):
-            raise RuntimeError(
-                "Unexpected repeated job attempt"
-            )
+            raise RuntimeError("Unexpected repeated job attempt")
 
         if sum(processed_counts) != job_count:
-            raise RuntimeError(
-                "Unexpected execution count"
-            )
+            raise RuntimeError("Unexpected execution count")
 
         return {
             "workers": worker_count,
@@ -143,35 +114,19 @@ def run_benchmark(
             "elapsed_seconds": elapsed,
             "throughput": len(completed) / elapsed,
             "p50_latency_ms": median(latencies) * 1000,
-            "p95_latency_ms": percentile(
-                latencies, 95
-            ) * 1000
+            "p95_latency_ms": percentile(latencies, 95) * 1000,
         }
 
 
 def main() -> None:
 
-    parser = argparse.ArgumentParser(
-        description="QueueForge performance benchmark"
-    )
+    parser = argparse.ArgumentParser(description="QueueForge performance benchmark")
 
-    parser.add_argument(
-        "--jobs",
-        type=int,
-        default=100
-    )
+    parser.add_argument("--jobs", type=int, default=100)
 
-    parser.add_argument(
-        "--duration",
-        type=float,
-        default=0.05
-    )
+    parser.add_argument("--duration", type=float, default=0.05)
 
-    parser.add_argument(
-        "--repeats",
-        type=int,
-        default=3
-    )
+    parser.add_argument("--repeats", type=int, default=3)
 
     args = parser.parse_args()
 
@@ -186,22 +141,16 @@ def main() -> None:
     baseline = None
 
     for worker_count in [1, 2, 4, 8]:
-
         print(f"\nBenchmarking {worker_count} workers...")
 
         trials = [
-            run_benchmark(
-                worker_count,
-                args.jobs,
-                args.duration
-            )
+            run_benchmark(worker_count, args.jobs, args.duration)
             for _ in range(args.repeats)
         ]
 
-        result = sorted(
-            trials,
-            key=lambda trial: trial["elapsed_seconds"]
-        )[len(trials) // 2]
+        result = sorted(trials, key=lambda trial: trial["elapsed_seconds"])[
+            len(trials) // 2
+        ]
 
         elapsed = result["elapsed_seconds"]
 
@@ -224,21 +173,10 @@ def main() -> None:
         print(f"Speedup: {speedup:.2f}x")
         print(f"Efficiency: {efficiency:.2f}%")
 
-    output_path = (
-        Path(__file__).resolve().parent
-        / "results.csv"
-    )
+    output_path = Path(__file__).resolve().parent / "results.csv"
 
-    with output_path.open(
-        "w",
-        newline="",
-        encoding="utf-8"
-    ) as file:
-
-        writer = csv.DictWriter(
-            file,
-            fieldnames=list(results[0].keys())
-        )
+    with output_path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=list(results[0].keys()))
 
         writer.writeheader()
         writer.writerows(results)

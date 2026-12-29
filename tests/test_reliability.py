@@ -1,9 +1,8 @@
-
 from unittest.mock import patch
 
 from queueforge.models import Job, JobStatus
-from queueforge.storage import JobStorage
 from queueforge.retry import RetryPolicy
+from queueforge.storage import JobStorage
 
 
 def test_exponential_backoff():
@@ -26,10 +25,7 @@ def test_scheduled_retry(tmp_path):
         reserved = storage.reserve_job()
 
         storage.fail_job(
-            job.id,
-            reserved.reservation_token,
-            "Temporary error",
-            retry_delay=10
+            job.id, reserved.reservation_token, "Temporary error", retry_delay=10
         )
 
     with patch("queueforge.storage.time.time", return_value=105):
@@ -79,15 +75,9 @@ def test_stale_worker_rejected(tmp_path):
 
         assert first.reservation_token != second.reservation_token
 
-        assert storage.complete_job(
-            job.id,
-            first.reservation_token
-        ) is False
+        assert storage.complete_job(job.id, first.reservation_token) is False
 
-        assert storage.complete_job(
-            job.id,
-            second.reservation_token
-        ) is True
+        assert storage.complete_job(job.id, second.reservation_token) is True
 
 
 def test_expired_worker_cannot_complete(tmp_path):
@@ -100,20 +90,13 @@ def test_expired_worker_cannot_complete(tmp_path):
         reserved = storage.reserve_job(lease_seconds=10)
 
     with patch("queueforge.storage.time.time", return_value=111):
-        assert storage.complete_job(
-            job.id,
-            reserved.reservation_token
-        ) is False
+        assert storage.complete_job(job.id, reserved.reservation_token) is False
 
 
 def test_crash_exhausts_attempts(tmp_path):
     storage = JobStorage(str(tmp_path / "test.db"))
 
-    job = Job(
-        name="example",
-        payload={},
-        max_attempts=1
-    )
+    job = Job(name="example", payload={}, max_attempts=1)
 
     storage.enqueue(job)
 
@@ -135,10 +118,6 @@ def test_error_persistence(tmp_path):
 
     reserved = storage.reserve_job()
 
-    storage.fail_job(
-        job.id,
-        reserved.reservation_token,
-        "Connection refused"
-    )
+    storage.fail_job(job.id, reserved.reservation_token, "Connection refused")
 
     assert storage.get_job(job.id).last_error == "Connection refused"

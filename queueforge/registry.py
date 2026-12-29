@@ -1,4 +1,3 @@
-
 from collections.abc import Callable
 from typing import Any
 
@@ -9,11 +8,7 @@ class TaskRegistry:
     def __init__(self) -> None:
         self._tasks: dict[str, Callable[..., Any]] = {}
 
-    def register(
-        self,
-        name: str,
-        handler: Callable[..., Any]
-    ) -> None:
+    def register(self, name: str, handler: Callable[..., Any]) -> None:
         """Register a new task handler."""
 
         if name in self._tasks:

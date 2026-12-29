@@ -1,28 +1,19 @@
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from concurrent.futures import ThreadPoolExecutor
-
 from queueforge.models import Job, JobStatus
-from queueforge.storage import JobStorage
 from queueforge.registry import TaskRegistry
+from queueforge.storage import JobStorage
 from queueforge.worker import Worker
 
 
 def test_idempotent_enqueue(tmp_path):
     storage = JobStorage(str(tmp_path / "test.db"))
 
-    first = Job(
-        name="report",
-        payload={"year": 2026},
-        idempotency_key="report-2026"
-    )
+    first = Job(name="report", payload={"year": 2026}, idempotency_key="report-2026")
 
-    second = Job(
-        name="report",
-        payload={"year": 2026},
-        idempotency_key="report-2026"
-    )
+    second = Job(name="report", payload={"year": 2026}, idempotency_key="report-2026")
 
     assert storage.enqueue(first) == storage.enqueue(second)
 
@@ -32,35 +23,26 @@ def test_idempotent_enqueue(tmp_path):
 def test_idempotency_conflict(tmp_path):
     storage = JobStorage(str(tmp_path / "test.db"))
 
-    storage.enqueue(Job(
-        name="report",
-        payload={"year": 2026},
-        idempotency_key="same-key"
-    ))
+    storage.enqueue(
+        Job(name="report", payload={"year": 2026}, idempotency_key="same-key")
+    )
 
     with pytest.raises(ValueError):
-        storage.enqueue(Job(
-            name="report",
-            payload={"year": 2027},
-            idempotency_key="same-key"
-        ))
+        storage.enqueue(
+            Job(name="report", payload={"year": 2027}, idempotency_key="same-key")
+        )
 
 
 def test_concurrent_idempotency(tmp_path):
     storage = JobStorage(str(tmp_path / "test.db"))
 
     def submit():
-        return storage.enqueue(Job(
-            name="report",
-            payload={},
-            idempotency_key="shared-key"
-        ))
+        return storage.enqueue(
+            Job(name="report", payload={}, idempotency_key="shared-key")
+        )
 
     with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = [
-            executor.submit(submit)
-            for _ in range(10)
-        ]
+        futures = [executor.submit(submit) for _ in range(10)]
 
         ids = [future.result() for future in futures]
 
@@ -77,10 +59,7 @@ def test_result_persistence(tmp_path):
     registry = TaskRegistry()
     registry.register("add", lambda a, b: a + b)
 
-    job = Job(
-        name="add",
-        payload={"a": 5, "b": 3}
-    )
+    job = Job(name="add", payload={"a": 5, "b": 3})
 
     storage.enqueue(job)
 
@@ -129,11 +108,7 @@ def test_nonserializable_result(tmp_path):
     registry = TaskRegistry()
     registry.register("invalid", lambda: object())
 
-    job = Job(
-        name="invalid",
-        payload={},
-        max_attempts=1
-    )
+    job = Job(name="invalid", payload={}, max_attempts=1)
 
     storage.enqueue(job)
 

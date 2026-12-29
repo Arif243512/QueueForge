@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from queueforge.models import JobStatus
 
@@ -10,32 +10,15 @@ class JobCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(
-        min_length=1,
-        max_length=100
-    )
+    name: str = Field(min_length=1, max_length=100)
 
-    payload: dict[str, Any] = Field(
-        default_factory=dict
-    )
+    payload: dict[str, Any] = Field(default_factory=dict)
 
-    max_attempts: int = Field(
-        default=3,
-        ge=1,
-        le=10
-    )
+    max_attempts: int = Field(default=3, ge=1, le=10)
 
-    idempotency_key: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=200
-    )
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
-    delay_seconds: float = Field(
-        default=0,
-        ge=0,
-        le=86400
-    )
+    delay_seconds: float = Field(default=0, ge=0, le=86400)
 
 
 class JobResponse(BaseModel):

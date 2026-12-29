@@ -1,11 +1,8 @@
-
 import logging
 import math
-
 from threading import Event, Thread
 
 from queueforge.storage import JobStorage
-
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +16,7 @@ class LeaseHeartbeat:
         job_id: str,
         token: str,
         lease_seconds: float,
-        interval: float | None = None
+        interval: float | None = None,
     ) -> None:
 
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
@@ -30,11 +27,7 @@ class LeaseHeartbeat:
         self.token = token
         self.lease_seconds = lease_seconds
 
-        self.interval = (
-            lease_seconds / 3
-            if interval is None
-            else interval
-        )
+        self.interval = lease_seconds / 3 if interval is None else interval
 
         if not 0 < self.interval < lease_seconds:
             raise ValueError("Invalid heartbeat interval")
@@ -42,11 +35,7 @@ class LeaseHeartbeat:
         self._stop_event = Event()
         self._lease_lost = Event()
 
-        self._thread = Thread(
-            target=self._run,
-            name=f"heartbeat-{job_id}",
-            daemon=True
-        )
+        self._thread = Thread(target=self._run, name=f"heartbeat-{job_id}", daemon=True)
 
     @property
     def lease_lost(self) -> bool:
@@ -69,34 +58,23 @@ class LeaseHeartbeat:
         """Renew the lease until stopped or ownership is lost."""
 
         while not self._stop_event.wait(self.interval):
-
             try:
                 renewed = self.storage.renew_lease(
                     job_id=self.job_id,
                     token=self.token,
-                    lease_seconds=self.lease_seconds
+                    lease_seconds=self.lease_seconds,
                 )
 
             except Exception:
-                logger.exception(
-                    "Heartbeat failed for job %s",
-                    self.job_id
-                )
+                logger.exception("Heartbeat failed for job %s", self.job_id)
 
                 self._lease_lost.set()
                 return
 
             if not renewed:
-
-                logger.warning(
-                    "Lease lost for job %s",
-                    self.job_id
-                )
+                logger.warning("Lease lost for job %s", self.job_id)
 
                 self._lease_lost.set()
                 return
 
-            logger.debug(
-                "Lease renewed for job %s",
-                self.job_id
-            )
+            logger.debug("Lease renewed for job %s", self.job_id)

@@ -1,11 +1,11 @@
-
 import pytest
 
 from queueforge.models import Job, JobStatus
-from queueforge.storage import JobStorage
 from queueforge.registry import TaskRegistry
-from queueforge.worker import Worker
 from queueforge.retry import RetryPolicy
+from queueforge.storage import JobStorage
+from queueforge.worker import Worker
+
 
 def test_task_registration():
     registry = TaskRegistry()
@@ -49,11 +49,7 @@ def test_worker_executes_job(tmp_path):
     job = Job(name="add", payload={"a": 5, "b": 3})
     storage.enqueue(job)
 
-    worker = Worker(
-    storage,
-    registry,
-    retry_policy=RetryPolicy(base_delay=0)
-    )
+    worker = Worker(storage, registry, retry_policy=RetryPolicy(base_delay=0))
 
     assert worker.run_once() is True
     assert results == [8]
@@ -79,11 +75,7 @@ def test_worker_retries_failed_job(tmp_path):
     job = Job(name="fail", payload={}, max_attempts=3)
     storage.enqueue(job)
 
-    worker = Worker(
-    storage,
-    registry,
-    retry_policy=RetryPolicy(base_delay=0)
-    )
+    worker = Worker(storage, registry, retry_policy=RetryPolicy(base_delay=0))
     worker.run_once()
 
     updated = storage.get_job(job.id)
@@ -104,11 +96,7 @@ def test_worker_exhausts_retries(tmp_path):
     job = Job(name="fail", payload={}, max_attempts=3)
     storage.enqueue(job)
 
-    worker = Worker(
-    storage,
-    registry,
-    retry_policy=RetryPolicy(base_delay=0)
-    )
+    worker = Worker(storage, registry, retry_policy=RetryPolicy(base_delay=0))
 
     for _ in range(3):
         worker.run_once()
@@ -137,11 +125,7 @@ def test_worker_recovers_from_temporary_failure(tmp_path):
     job = Job(name="unstable", payload={})
     storage.enqueue(job)
 
-    worker = Worker(
-    storage,
-    registry,
-    retry_policy=RetryPolicy(base_delay=0)
-    )
+    worker = Worker(storage, registry, retry_policy=RetryPolicy(base_delay=0))
 
     worker.run_once()
     assert storage.get_job(job.id).status == JobStatus.PENDING

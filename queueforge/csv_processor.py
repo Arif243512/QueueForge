@@ -1,10 +1,7 @@
-
 import csv
 import math
-
 from pathlib import Path
 from statistics import mean, median, pstdev
-
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -32,12 +29,7 @@ def analyze_csv(filename: str) -> dict:
 
     path = resolve_csv_path(filename)
 
-    with path.open(
-        "r",
-        encoding="utf-8-sig",
-        newline=""
-    ) as file:
-
+    with path.open("r", encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
 
         if not reader.fieldnames:
@@ -79,9 +71,7 @@ def analyze_csv(filename: str) -> dict:
             continue
 
         if not all(math.isfinite(n) for n in numbers):
-            raise ValueError(
-                f"Non-finite numeric value in column: {column}"
-            )
+            raise ValueError(f"Non-finite numeric value in column: {column}")
 
         numeric_columns[column] = {
             "count": len(numbers),
@@ -90,7 +80,7 @@ def analyze_csv(filename: str) -> dict:
             "median": median(numbers),
             "min": min(numbers),
             "max": max(numbers),
-            "standard_deviation": pstdev(numbers)
+            "standard_deviation": pstdev(numbers),
         }
 
     return {
@@ -101,5 +91,5 @@ def analyze_csv(filename: str) -> dict:
         "missing_values": missing_values,
         "total_missing_values": sum(missing_values.values()),
         "numeric_columns": numeric_columns,
-        "categorical_columns": categorical_columns
+        "categorical_columns": categorical_columns,
     }

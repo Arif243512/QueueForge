@@ -1,7 +1,7 @@
-from queueforge.csv_processor import analyze_csv
-import time
 import math
+import time
 
+from queueforge.csv_processor import analyze_csv
 from queueforge.registry import TaskRegistry
 
 
@@ -11,9 +11,7 @@ def add(a: float, b: float) -> float:
     return a + b
 
 
-def calculate_statistics(
-    values: list[float]
-) -> dict:
+def calculate_statistics(values: list[float]) -> dict:
     """Calculate descriptive statistics."""
 
     if not values:
@@ -24,10 +22,7 @@ def calculate_statistics(
 
     mean = sum(values) / len(values)
 
-    variance = sum(
-        (value - mean) ** 2
-        for value in values
-    ) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
 
     return {
         "count": len(values),
@@ -35,7 +30,7 @@ def calculate_statistics(
         "min": min(values),
         "max": max(values),
         "variance": variance,
-        "standard_deviation": math.sqrt(variance)
+        "standard_deviation": math.sqrt(variance),
     }
 
 
@@ -43,16 +38,11 @@ def delayed_task(seconds: float) -> dict:
     """Simulate a bounded long-running task."""
 
     if not math.isfinite(seconds) or not 0 <= seconds <= 30:
-        raise ValueError(
-            "Delay must be between 0 and 30 seconds"
-        )
+        raise ValueError("Delay must be between 0 and 30 seconds")
 
     time.sleep(seconds)
 
-    return {
-        "message": "Task completed",
-        "duration": seconds
-    }
+    return {"message": "Task completed", "duration": seconds}
 
 
 def failing_task() -> None:
@@ -68,10 +58,7 @@ def create_registry() -> TaskRegistry:
 
     registry.register("add", add)
 
-    registry.register(
-        "calculate_statistics",
-        calculate_statistics
-    )
+    registry.register("calculate_statistics", calculate_statistics)
 
     registry.register("delayed_task", delayed_task)
     registry.register("failing_task", failing_task)

@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 
 
@@ -14,15 +13,10 @@ class RetryPolicy:
             raise ValueError("base_delay cannot be negative")
 
         if self.max_delay < self.base_delay:
-            raise ValueError(
-                "max_delay must be >= base_delay"
-            )
+            raise ValueError("max_delay must be >= base_delay")
 
     def delay(self, attempts: int) -> float:
         if attempts < 1:
             raise ValueError("attempts must be positive")
 
-        return min(
-            self.base_delay * 2 ** (attempts - 1),
-            self.max_delay
-        )
+        return min(self.base_delay * 2 ** (attempts - 1), self.max_delay)

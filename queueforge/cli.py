@@ -1,4 +1,3 @@
-
 import argparse
 import logging
 import os
@@ -9,38 +8,22 @@ from queueforge.worker import Worker
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="QueueForge background worker"
-    )
+    parser = argparse.ArgumentParser(description="QueueForge background worker")
 
     parser.add_argument(
         "--db",
-        default=os.getenv(
-            "QUEUEFORGE_DB",
-            "queueforge.db"
-        ),
-        help="SQLite database path"
+        default=os.getenv("QUEUEFORGE_DB", "queueforge.db"),
+        help="SQLite database path",
     )
 
-    parser.add_argument(
-        "--poll-interval",
-        type=float,
-        default=0.5
-    )
+    parser.add_argument("--poll-interval", type=float, default=0.5)
 
-    parser.add_argument(
-        "--lease-seconds",
-        type=float,
-        default=60.0
-    )
+    parser.add_argument("--lease-seconds", type=float, default=60.0)
 
     args = parser.parse_args()
 
     logging.basicConfig(
-        level=logging.INFO,
-        format=(
-            "%(asctime)s | %(levelname)s | %(message)s"
-        )
+        level=logging.INFO, format=("%(asctime)s | %(levelname)s | %(message)s")
     )
 
     storage = JobStorage(args.db)
@@ -50,7 +33,7 @@ def main() -> None:
         storage=storage,
         registry=registry,
         poll_interval=args.poll_interval,
-        lease_seconds=args.lease_seconds
+        lease_seconds=args.lease_seconds,
     )
 
     try:

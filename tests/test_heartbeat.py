@@ -1,43 +1,29 @@
-
 import time
-
-from threading import Event
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 
-from queueforge.models import Job, JobStatus
-from queueforge.storage import JobStorage
-from queueforge.registry import TaskRegistry
-from queueforge.worker import Worker
 from queueforge.heartbeat import LeaseHeartbeat
+from queueforge.models import Job, JobStatus
+from queueforge.registry import TaskRegistry
+from queueforge.storage import JobStorage
+from queueforge.worker import Worker
 
 
 def test_renew_active_lease(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     job = Job(name="task", payload={})
 
     storage.enqueue(job)
 
-    with patch(
-        "queueforge.storage.time.time",
-        return_value=100
-    ):
-        reserved = storage.reserve_job(
-            lease_seconds=10
-        )
+    with patch("queueforge.storage.time.time", return_value=100):
+        reserved = storage.reserve_job(lease_seconds=10)
 
-    with patch(
-        "queueforge.storage.time.time",
-        return_value=105
-    ):
+    with patch("queueforge.storage.time.time", return_value=105):
         renewed = storage.renew_lease(
-            reserved.id,
-            reserved.reservation_token,
-            lease_seconds=10
+            reserved.id, reserved.reservation_token, lease_seconds=10
         )
 
     assert renewed is True
@@ -49,9 +35,7 @@ def test_renew_active_lease(tmp_path):
 
 def test_wrong_token_cannot_renew(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     job = Job(name="task", payload={})
 
@@ -59,47 +43,29 @@ def test_wrong_token_cannot_renew(tmp_path):
 
     storage.reserve_job()
 
-    assert storage.renew_lease(
-        job.id,
-        "invalid-token"
-    ) is False
+    assert storage.renew_lease(job.id, "invalid-token") is False
 
 
 def test_expired_lease_cannot_renew(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     job = Job(name="task", payload={})
 
     storage.enqueue(job)
 
-    with patch(
-        "queueforge.storage.time.time",
-        return_value=100
-    ):
-        reserved = storage.reserve_job(
-            lease_seconds=10
-        )
+    with patch("queueforge.storage.time.time", return_value=100):
+        reserved = storage.reserve_job(lease_seconds=10)
 
-    with patch(
-        "queueforge.storage.time.time",
-        return_value=111
-    ):
-        renewed = storage.renew_lease(
-            reserved.id,
-            reserved.reservation_token
-        )
+    with patch("queueforge.storage.time.time", return_value=111):
+        renewed = storage.renew_lease(reserved.id, reserved.reservation_token)
 
     assert renewed is False
 
 
 def test_completed_job_cannot_renew(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     job = Job(name="task", payload={})
 
@@ -109,30 +75,20 @@ def test_completed_job_cannot_renew(tmp_path):
 
     token = reserved.reservation_token
 
-    assert storage.complete_job(
-        job.id,
-        token
-    ) is True
+    assert storage.complete_job(job.id, token) is True
 
-    assert storage.renew_lease(
-        job.id,
-        token
-    ) is False
+    assert storage.renew_lease(job.id, token) is False
 
 
 def test_heartbeat_renews_lease(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     job = Job(name="task", payload={})
 
     storage.enqueue(job)
 
-    reserved = storage.reserve_job(
-        lease_seconds=5
-    )
+    reserved = storage.reserve_job(lease_seconds=5)
 
     renewed = Event()
 
@@ -147,18 +103,13 @@ def test_heartbeat_renews_lease(tmp_path):
 
         return result
 
-    with patch.object(
-        storage,
-        "renew_lease",
-        side_effect=observed_renew
-    ):
-
+    with patch.object(storage, "renew_lease", side_effect=observed_renew):
         heartbeat = LeaseHeartbeat(
             storage,
             reserved.id,
             reserved.reservation_token,
             lease_seconds=5,
-            interval=0.05
+            interval=0.05,
         )
 
         heartbeat.start()
@@ -178,9 +129,7 @@ def test_heartbeat_renews_lease(tmp_path):
 
 def test_long_task_with_heartbeat(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     registry = TaskRegistry()
 
@@ -198,25 +147,16 @@ def test_long_task_with_heartbeat(tmp_path):
 
     registry.register("slow_task", slow_task)
 
-    job = Job(
-        name="slow_task",
-        payload={}
-    )
+    job = Job(name="slow_task", payload={})
 
     storage.enqueue(job)
 
-    worker = Worker(
-        storage,
-        registry,
-        lease_seconds=2
-    )
+    worker = Worker(storage, registry, lease_seconds=2)
 
     with ThreadPoolExecutor(max_workers=1) as executor:
-
         future = executor.submit(worker.run_once)
 
         try:
-
             assert started.wait(timeout=3)
 
             time.sleep(2.5)
@@ -226,7 +166,6 @@ def test_long_task_with_heartbeat(tmp_path):
             assert storage.reserve_job() is None
 
         finally:
-
             finished.set()
 
         assert future.result(timeout=5) is True
@@ -242,39 +181,22 @@ def test_long_task_with_heartbeat(tmp_path):
 
 def test_stale_worker_cannot_renew_new_lease(tmp_path):
 
-    storage = JobStorage(
-        str(tmp_path / "test.db")
-    )
+    storage = JobStorage(str(tmp_path / "test.db"))
 
     job = Job(name="task", payload={})
 
     storage.enqueue(job)
 
-    with patch(
-        "queueforge.storage.time.time",
-        return_value=100
-    ):
-        first = storage.reserve_job(
-            lease_seconds=10
-        )
+    with patch("queueforge.storage.time.time", return_value=100):
+        first = storage.reserve_job(lease_seconds=10)
 
-    with patch(
-        "queueforge.storage.time.time",
-        return_value=111
-    ):
-
+    with patch("queueforge.storage.time.time", return_value=111):
         storage.recover_expired_jobs()
 
         second = storage.reserve_job()
 
         assert first.reservation_token != second.reservation_token
 
-        assert storage.renew_lease(
-            first.id,
-            first.reservation_token
-        ) is False
+        assert storage.renew_lease(first.id, first.reservation_token) is False
 
-        assert storage.renew_lease(
-            second.id,
-            second.reservation_token
-        ) is True
+        assert storage.renew_lease(second.id, second.reservation_token) is True

@@ -1,4 +1,3 @@
-
 import pytest
 
 from queueforge.csv_processor import analyze_csv
@@ -10,10 +9,7 @@ from queueforge.worker import Worker
 
 @pytest.fixture
 def csv_directory(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "queueforge.csv_processor.DATA_DIR",
-        tmp_path
-    )
+    monkeypatch.setattr("queueforge.csv_processor.DATA_DIR", tmp_path)
 
     return tmp_path
 
@@ -21,12 +17,7 @@ def csv_directory(tmp_path, monkeypatch):
 def test_basic_analysis(csv_directory):
     path = csv_directory / "sample.csv"
 
-    path.write_text(
-        "name,score\n"
-        "Alice,80\n"
-        "Bob,100\n",
-        encoding="utf-8"
-    )
+    path.write_text("name,score\nAlice,80\nBob,100\n", encoding="utf-8")
 
     result = analyze_csv("sample.csv")
 
@@ -38,12 +29,7 @@ def test_basic_analysis(csv_directory):
 def test_missing_values(csv_directory):
     path = csv_directory / "missing.csv"
 
-    path.write_text(
-        "name,score\n"
-        "Alice,80\n"
-        "Bob,\n",
-        encoding="utf-8"
-    )
+    path.write_text("name,score\nAlice,80\nBob,\n", encoding="utf-8")
 
     result = analyze_csv("missing.csv")
 
@@ -54,10 +40,7 @@ def test_missing_values(csv_directory):
 def test_numeric_statistics(csv_directory):
     path = csv_directory / "numbers.csv"
 
-    path.write_text(
-        "value\n10\n20\n30\n40\n50\n",
-        encoding="utf-8"
-    )
+    path.write_text("value\n10\n20\n30\n40\n50\n", encoding="utf-8")
 
     result = analyze_csv("numbers.csv")
     stats = result["numeric_columns"]["value"]
@@ -69,19 +52,14 @@ def test_numeric_statistics(csv_directory):
     assert stats["max"] == 50
     assert stats["sum"] == 150
 
-    assert stats["standard_deviation"] == pytest.approx(
-        14.1421356237
-    )
+    assert stats["standard_deviation"] == pytest.approx(14.1421356237)
 
 
 def test_categorical_detection(csv_directory):
     path = csv_directory / "categories.csv"
 
     path.write_text(
-        "city,population\n"
-        "Toronto,3000000\n"
-        "Ottawa,1000000\n",
-        encoding="utf-8"
+        "city,population\nToronto,3000000\nOttawa,1000000\n", encoding="utf-8"
     )
 
     result = analyze_csv("categories.csv")
@@ -117,22 +95,14 @@ def test_empty_file(csv_directory):
 def test_csv_worker_integration(csv_directory):
     path = csv_directory / "sample.csv"
 
-    path.write_text(
-        "value\n10\n20\n30\n",
-        encoding="utf-8"
-    )
+    path.write_text("value\n10\n20\n30\n", encoding="utf-8")
 
-    storage = JobStorage(
-        str(csv_directory / "test.db")
-    )
+    storage = JobStorage(str(csv_directory / "test.db"))
 
     registry = create_registry()
     worker = Worker(storage, registry)
 
-    job = Job(
-        name="analyze_csv",
-        payload={"filename": "sample.csv"}
-    )
+    job = Job(name="analyze_csv", payload={"filename": "sample.csv"})
 
     storage.enqueue(job)
 
@@ -143,7 +113,4 @@ def test_csv_worker_integration(csv_directory):
     assert completed.status == JobStatus.COMPLETED
     assert completed.result["row_count"] == 3
 
-    assert (
-        completed.result["numeric_columns"]["value"]["mean"]
-        == 20
-    )
+    assert completed.result["numeric_columns"]["value"]["mean"] == 20
