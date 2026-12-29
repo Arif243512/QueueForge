@@ -414,3 +414,37 @@ class JobStorage:
         metrics["total"] = sum(metrics.values())
 
         return metrics
+    
+    def renew_lease(
+        self,
+        job_id: str,
+        token: str,
+        lease_seconds: float = 60.0
+    ) -> bool:
+        """Extend the lease of an actively reserved job."""
+
+        if lease_seconds <= 0:
+            raise ValueError("Lease duration must be positive")
+
+        with self._connect() as conn:
+
+            conn.execute("BEGIN IMMEDIATE")
+
+            now = time.time()
+
+            cursor = conn.execute("""
+                UPDATE jobs
+                SET lease_until = ?
+                WHERE id = ?
+                  AND status = ?
+                  AND reservation_token = ?
+                  AND lease_until > ?
+            """, (
+                now + lease_seconds,
+                job_id,
+                JobStatus.RUNNING.value,
+                token,
+                now
+            ))
+
+            return cursor.rowcount == 1

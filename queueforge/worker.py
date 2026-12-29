@@ -1,18 +1,20 @@
+
 import json
 import logging
+import math
 
 from threading import Event
 
 from queueforge.storage import JobStorage
 from queueforge.registry import TaskRegistry
 from queueforge.retry import RetryPolicy
+from queueforge.heartbeat import LeaseHeartbeat
 
 
 logger = logging.getLogger(__name__)
 
 
 class Worker:
-    """Execute jobs with retries and crash recovery."""
 
     def __init__(
         self,
@@ -20,95 +22,168 @@ class Worker:
         registry: TaskRegistry,
         poll_interval: float = 0.5,
         lease_seconds: float = 60.0,
-        retry_policy: RetryPolicy | None = None
+        retry_policy: RetryPolicy | None = None,
+        enable_heartbeat: bool = True
     ) -> None:
 
-        if poll_interval <= 0:
-            raise ValueError("Invalid poll interval")
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("Poll interval must be positive")
 
-        if lease_seconds <= 0:
-            raise ValueError("Invalid lease duration")
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("Lease duration must be positive")
 
         self.storage = storage
         self.registry = registry
         self.poll_interval = poll_interval
         self.lease_seconds = lease_seconds
-        self.retry_policy = retry_policy or RetryPolicy()
+
+        self.retry_policy = (
+            retry_policy
+            if retry_policy is not None
+            else RetryPolicy()
+        )
+
+        self.enable_heartbeat = enable_heartbeat
 
         self._stop_event = Event()
 
     def run_once(self) -> bool:
+        """Reserve and execute one available job."""
+
         recovered = self.storage.recover_expired_jobs()
 
         if recovered:
-            logger.warning(
-                "Recovered %d expired jobs",
+            logger.info(
+                "Recovered %s expired jobs",
                 recovered
             )
 
-        job = self.storage.reserve_job(self.lease_seconds)
+        job = self.storage.reserve_job(
+            lease_seconds=self.lease_seconds
+        )
 
         if job is None:
             return False
 
         token = job.reservation_token
+
         assert token is not None
 
         logger.info(
-            "Executing %s, attempt %d/%d",
+            "Executing job %s (%s), attempt %s",
             job.id,
-            job.attempts,
-            job.max_attempts
+            job.name,
+            job.attempts
         )
 
-        try:
-            handler = self.registry.get(job.name)
-            result = handler(**job.payload)
+        heartbeat = None
 
-            json.dumps(result, allow_nan=False)
+        if self.enable_heartbeat:
 
-        except Exception as exc:
-            delay = self.retry_policy.delay(job.attempts)
-
-            updated = self.storage.fail_job(
+            heartbeat = LeaseHeartbeat(
+                storage=self.storage,
                 job_id=job.id,
                 token=token,
-                error=str(exc),
-                retry_delay=delay
+                lease_seconds=self.lease_seconds
             )
 
-            logger.exception("Job %s failed", job.id)
+            heartbeat.start()
 
-            if not updated:
-                logger.warning(
-                    "Failure rejected: expired reservation"
+        try:
+
+            try:
+                handler = self.registry.get(job.name)
+
+                result = handler(**job.payload)
+
+                json.dumps(result, allow_nan=False)
+
+            except Exception as exc:
+
+                if heartbeat is not None and heartbeat.lease_lost:
+
+                    logger.warning(
+                        "Discarding failure from stale worker: %s",
+                        job.id
+                    )
+
+                    return True
+
+                delay = self.retry_policy.delay(
+                    job.attempts
                 )
 
-        else:
-            updated = self.storage.complete_job(
-                job.id,
-                token,
-                result=result   
-            )
+                updated = self.storage.fail_job(
+                    job_id=job.id,
+                    token=token,
+                    error=str(exc),
+                    retry_delay=delay
+                )
 
-            if updated:
-                logger.info("Job %s completed", job.id)
+                logger.exception(
+                    "Job failed: %s",
+                    job.id
+                )
+
+                if not updated:
+                    logger.warning(
+                        "Failure update rejected: %s",
+                        job.id
+                    )
+
             else:
-                logger.warning(
-                    "Completion rejected: expired reservation"
+
+                if heartbeat is not None and heartbeat.lease_lost:
+
+                    logger.warning(
+                        "Discarding result from stale worker: %s",
+                        job.id
+                    )
+
+                    return True
+
+                updated = self.storage.complete_job(
+                    job_id=job.id,
+                    token=token,
+                    result=result
                 )
+
+                if updated:
+                    logger.info(
+                        "Job completed: %s",
+                        job.id
+                    )
+
+                else:
+                    logger.warning(
+                        "Completion rejected: %s",
+                        job.id
+                    )
+
+        finally:
+
+            if heartbeat is not None:
+                heartbeat.stop()
 
         return True
 
     def run_forever(self) -> None:
+        """Continuously process available jobs."""
+
         logger.info("Worker started")
 
         while not self._stop_event.is_set():
-            if not self.run_once():
-                self._stop_event.wait(self.poll_interval)
+
+            processed = self.run_once()
+
+            if not processed:
+                self._stop_event.wait(
+                    self.poll_interval
+                )
 
         logger.info("Worker stopped")
 
     def stop(self) -> None:
-        self._stop_event.set()
+        """Request worker shutdown."""
 
+        self._stop_event.set()
