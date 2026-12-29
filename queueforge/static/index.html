@@ -1,0 +1,217 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>QueueForge Dashboard</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+</head>
+
+<body>
+
+<header class="navbar">
+    <div>
+        <h1>Queue<span>Forge</span></h1>
+        <p>Background Job Orchestration</p>
+    </div>
+
+    <div class="nav-actions">
+        <span id="connection-status">Connecting...</span>
+        <a href="/docs" target="_blank" rel="noopener">
+            API Docs
+        </a>
+    </div>
+</header>
+
+<main class="container">
+
+    <section class="section-heading">
+        <div>
+            <h2>System Overview</h2>
+            <p>Monitor and manage your background jobs.</p>
+        </div>
+
+        <button id="refresh-button">
+            Refresh
+        </button>
+    </section>
+
+    <p id="notification" role="status"></p>
+
+    <section class="metrics-grid">
+
+        <article class="metric">
+            <p>Total Jobs</p>
+            <h2 id="metric-total">0</h2>
+        </article>
+
+        <article class="metric completed">
+            <p>Completed</p>
+            <h2 id="metric-completed">0</h2>
+        </article>
+
+        <article class="metric running">
+            <p>Running</p>
+            <h2 id="metric-running">0</h2>
+        </article>
+
+        <article class="metric pending">
+            <p>Pending</p>
+            <h2 id="metric-pending">0</h2>
+        </article>
+
+        <article class="metric failed">
+            <p>Failed</p>
+            <h2 id="metric-failed">0</h2>
+        </article>
+
+        <article class="metric cancelled">
+            <p>Cancelled</p>
+            <h2 id="metric-cancelled">0</h2>
+        </article>
+
+    </section>
+
+    <section class="panel">
+
+        <h2>Job Distribution</h2>
+
+        <div class="distribution-bar"
+             id="distribution-bar"></div>
+
+        <div id="distribution-legend"
+             class="legend"></div>
+
+    </section>
+
+    <section class="panel">
+
+        <h2>Create New Job</h2>
+
+        <form id="job-form">
+
+            <label for="task-name">Task</label>
+
+            <select id="task-name" required></select>
+
+            <label for="payload">JSON Payload</label>
+
+            <textarea id="payload"
+                      rows="6"
+                      required>{}</textarea>
+
+            <div class="form-grid">
+
+                <div>
+                    <label for="max-attempts">
+                        Max Attempts
+                    </label>
+
+                    <input id="max-attempts"
+                           type="number"
+                           min="1"
+                           max="10"
+                           value="3"
+                           required>
+                </div>
+
+                <div>
+                    <label for="delay-seconds">
+                        Delay (seconds)
+                    </label>
+
+                    <input id="delay-seconds"
+                           type="number"
+                           min="0"
+                           max="86400"
+                           step="any"
+                           value="0"
+                           required>
+                </div>
+
+            </div>
+
+            <label for="idempotency-key">
+                Idempotency Key (optional)
+            </label>
+
+            <input id="idempotency-key"
+                   maxlength="200"
+                   placeholder="unique-request-key">
+
+            <button type="submit" id="submit-button">
+                + Submit Job
+            </button>
+
+        </form>
+
+    </section>
+
+    <section class="panel">
+
+        <div class="section-heading">
+
+            <h2>Recent Jobs</h2>
+
+            <select id="status-filter">
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="running">Running</option>
+                <option value="completed">Completed</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+            </select>
+
+        </div>
+
+        <div class="table-container">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Job ID</th>
+                        <th>Task</th>
+                        <th>Status</th>
+                        <th>Attempts</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody id="jobs-table"></tbody>
+
+            </table>
+
+        </div>
+
+        <p class="muted" id="last-updated"></p>
+
+    </section>
+
+    <dialog id="job-dialog">
+
+        <div class="section-heading">
+            <h2>Job Details</h2>
+            <button id="close-dialog">Close</button>
+        </div>
+
+        <pre id="job-details"></pre>
+
+        <div id="csv-summary"></div>
+
+    </dialog>
+
+</main>
+
+<footer>
+    QueueForge · Persistent Background Job Engine
+</footer>
+
+</body>
+</html>

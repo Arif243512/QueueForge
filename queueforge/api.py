@@ -1,4 +1,7 @@
+from pathlib import Path
 
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 import os
 import time
 
@@ -132,6 +135,20 @@ def create_app(
     @app.get("/metrics")
     def metrics():
         return storage.get_metrics()
+
+    static_dir = Path(__file__).resolve().parent / "static"
+
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(static_dir)),
+        name="static"
+    )
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard():
+        return FileResponse(
+            static_dir / "index.html"
+        )
 
     return app
 
