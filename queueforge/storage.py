@@ -356,3 +356,61 @@ class JobStorage:
             ))
 
             return cursor.rowcount == 1
+    
+    def list_jobs(
+        self,
+        status: JobStatus | None = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> list[Job]:
+        """Return jobs with optional status filtering."""
+
+        if not 1 <= limit <= 1000:
+            raise ValueError("Invalid limit")
+
+        if offset < 0:
+            raise ValueError("Invalid offset")
+
+        with self._connect() as conn:
+            if status is None:
+                rows = conn.execute("""
+                    SELECT * FROM jobs
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ? OFFSET ?
+                """, (limit, offset)).fetchall()
+
+            else:
+                rows = conn.execute("""
+                    SELECT * FROM jobs
+                    WHERE status = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ? OFFSET ?
+                """, (
+                    status.value,
+                    limit,
+                    offset
+                )).fetchall()
+
+        return [self._row_to_job(row) for row in rows]
+
+    def get_metrics(self) -> dict[str, int]:
+        """Return job counts grouped by status."""
+
+        metrics = {
+            status.value: 0
+            for status in JobStatus
+        }
+
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT status, COUNT(*) AS count
+                FROM jobs
+                GROUP BY status
+            """).fetchall()
+
+        for row in rows:
+            metrics[row["status"]] = row["count"]
+
+        metrics["total"] = sum(metrics.values())
+
+        return metrics
